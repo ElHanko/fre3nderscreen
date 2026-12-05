@@ -40,9 +40,9 @@ MacroItem::MacroItem(KWebSocketClient &client,
                      lv_obj_t *keyboard,
                      bool hide)
   : ws(client)
+  , name(std::move(macro_name))
   , cont(lv_obj_create(parent))
   , top_cont(lv_obj_create(cont))
-  , macro_label(lv_label_create(top_cont))
   , hide_show_cont(lv_button_create(top_cont))
   , hide_show(lv_label_create(hide_show_cont))
   , kb(keyboard)
@@ -72,16 +72,16 @@ MacroItem::MacroItem(KWebSocketClient &client,
 
   style_transparent(top_cont);
   lv_obj_set_width(top_cont, LV_PCT(100));
-  lv_obj_set_height(top_cont, 40);
+  lv_obj_set_height(top_cont, 52);
+  lv_obj_set_style_pad_column(top_cont, 8, 0);
 
   static int32_t cols[] = {
-    36,
+    48,
     LV_GRID_FR(1),
-    40,
     LV_GRID_TEMPLATE_LAST
   };
   static int32_t rows[] = {
-    40,
+    52,
     LV_GRID_TEMPLATE_LAST
   };
   lv_obj_set_grid_dsc_array(top_cont, cols, rows);
@@ -90,7 +90,7 @@ MacroItem::MacroItem(KWebSocketClient &client,
   lv_obj_set_grid_cell(
       hide_show_cont,
       LV_GRID_ALIGN_STRETCH, 0, 1,
-      LV_GRID_ALIGN_CENTER, 0, 1);
+      LV_GRID_ALIGN_STRETCH, 0, 1);
   lv_obj_add_event_cb(
       hide_show_cont,
       &MacroItem::_handle_hide_show,
@@ -106,32 +106,39 @@ MacroItem::MacroItem(KWebSocketClient &client,
       0);
   lv_obj_center(hide_show);
 
-  lv_label_set_text(macro_label, macro_name.c_str());
-  lv_label_set_long_mode(macro_label, LV_LABEL_LONG_MODE_DOTS);
-  lv_obj_set_width(macro_label, LV_PCT(100));
-  lv_obj_set_style_text_font(macro_label, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(macro_label, lv_color_hex(COLOR_TEXT), 0);
-  lv_obj_set_grid_cell(
-      macro_label,
-      LV_GRID_ALIGN_STRETCH, 1, 1,
-      LV_GRID_ALIGN_CENTER, 0, 1);
-
   lv_obj_t *run_btn = lv_button_create(top_cont);
   style_icon_button(run_btn);
   lv_obj_set_grid_cell(
       run_btn,
-      LV_GRID_ALIGN_STRETCH, 2, 1,
-      LV_GRID_ALIGN_CENTER, 0, 1);
+      LV_GRID_ALIGN_STRETCH, 1, 1,
+      LV_GRID_ALIGN_STRETCH, 0, 1);
+  lv_obj_set_style_pad_left(run_btn, 10, 0);
+  lv_obj_set_style_pad_right(run_btn, 10, 0);
+  lv_obj_set_style_pad_column(run_btn, 8, 0);
+  lv_obj_set_flex_flow(run_btn, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(
+      run_btn,
+      LV_FLEX_ALIGN_START,
+      LV_FLEX_ALIGN_CENTER,
+      LV_FLEX_ALIGN_CENTER);
+
+  lv_obj_t *macro_label = lv_label_create(run_btn);
+  lv_label_set_text(macro_label, name.c_str());
+  lv_label_set_long_mode(macro_label, LV_LABEL_LONG_MODE_DOTS);
+  lv_label_set_max_lines(macro_label, 2);
+  lv_obj_set_flex_grow(macro_label, 1);
+  lv_obj_set_style_text_font(macro_label, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_color(macro_label, lv_color_hex(COLOR_TEXT), 0);
+
+  lv_obj_t *run_label = lv_label_create(run_btn);
+  lv_label_set_text(run_label, LV_SYMBOL_PLAY);
+  lv_obj_set_style_text_color(run_label, lv_color_hex(COLOR_ACCENT), 0);
+
   lv_obj_add_event_cb(
       run_btn,
       &MacroItem::_handle_send_macro,
       LV_EVENT_CLICKED,
       this);
-
-  lv_obj_t *run_label = lv_label_create(run_btn);
-  lv_label_set_text(run_label, LV_SYMBOL_PLAY);
-  lv_obj_set_style_text_color(run_label, lv_color_hex(COLOR_ACCENT), 0);
-  lv_obj_center(run_label);
 
   if (!macro_params.empty()) {
     lv_obj_t *params_cont = lv_obj_create(cont);
@@ -214,7 +221,7 @@ void MacroItem::handle_send_macro(lv_event_t *event)
   }
 
   std::vector<std::string> parts;
-  parts.push_back(lv_label_get_text(macro_label));
+  parts.push_back(name);
 
   for (const auto &param : params) {
     const char *value = lv_textarea_get_text(param.second);
@@ -240,7 +247,7 @@ void MacroItem::handle_hide_show(lv_event_t *event)
   }
 
   const std::string key =
-      fmt::format("macros.settings.{}", lv_label_get_text(macro_label));
+      fmt::format("macros.settings.{}", name);
 
   json request = {
     {"namespace", "fre3nderscreen"},
