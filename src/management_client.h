@@ -16,6 +16,8 @@ class ManagementClient {
 
   static Response system_details(const std::string &socket_path =
       "/run/fre3nder-management/api.sock");
+  static Response network_status(const std::string &socket_path =
+      "/run/fre3nder-management/api.sock");
   static Response timezone_status(const std::string &socket_path =
       "/run/fre3nder-management/api.sock");
   static Response timezone_save(const std::string &json_body, const std::string &socket_path =

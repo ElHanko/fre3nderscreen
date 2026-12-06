@@ -21,6 +21,7 @@ import time
 from zoneinfo import available_timezones
 
 ROUTE = "/fre3nder/api/v1/system/details"
+NETWORK_ROUTE = "/fre3nder/api/v1/network/status"
 APPS_PREFIX = "/fre3nder/api/v1/apps/"
 STARTED = time.monotonic()
 TIMEZONE_ROUTE = "/fre3nder/api/v1/system/timezone"
@@ -37,6 +38,16 @@ def timezone_snapshot(catalog=False):
     if catalog:
         state["available"] = TIMEZONES
     return {"api_version": 1, "ok": True, "operation": "system-timezone", "timezone": state}
+
+
+def network_snapshot():
+    # Synthetic hardware/link states, never the simulator host's network.
+    raw = os.environ.get("FRE3NDERSCREEN_MOCK_NETWORK")
+    network = json.loads(raw) if raw else {
+        "lan": {"present": False, "connected": False},
+        "wlan": {"present": True, "connected": True, "signal_dbm": -64},
+    }
+    return {"api_version": 1, "ok": True, "operation": "network-status", "network": network}
 
 
 def system_snapshot():
@@ -462,6 +473,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == NETWORK_ROUTE:
+            self.send_json(200, network_snapshot())
+            return
         if self.path == TIMEZONE_ROUTE and TIMEZONE_SUPPORTED:
             self.send_json(200, timezone_snapshot(catalog=True))
             return

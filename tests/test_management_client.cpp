@@ -11,7 +11,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-static ManagementClient::Response respond(const std::string &reply)
+static ManagementClient::Response respond(const std::string &reply, bool network = false)
 {
   char name[] = "/tmp/fre3nder-management-test-XXXXXX";
   int fd = mkstemp(name);
@@ -31,7 +31,8 @@ static ManagementClient::Response respond(const std::string &reply)
     char request[512];
     ssize_t size = recv(connection, request, sizeof(request), 0);
     assert(size > 0);
-    assert(std::string(request, size).find("GET /fre3nder/api/v1/system/details") != std::string::npos);
+    assert(std::string(request, size).find(network ? "GET /fre3nder/api/v1/network/status" :
+        "GET /fre3nder/api/v1/system/details") != std::string::npos);
     size_t offset = 0;
     while (offset < reply.size()) {
       ssize_t sent = send(connection, reply.data() + offset, reply.size() - offset, 0);
@@ -40,7 +41,7 @@ static ManagementClient::Response respond(const std::string &reply)
     }
     close(connection);
   });
-  auto result = ManagementClient::system_details(name);
+  auto result = network ? ManagementClient::network_status(name) : ManagementClient::system_details(name);
   server.join();
   close(listener);
   unlink(name);
@@ -55,5 +56,9 @@ int main()
   assert(!denied.ok && denied.error == "Management access denied");
   auto malformed = respond("not an HTTP response\n");
   assert(!malformed.ok);
+  auto network = respond("HTTP/1.0 200 OK\r\n\r\n{\"ok\":true}", true);
+  assert(network.ok);
+  auto old_core = respond("HTTP/1.0 404 Not Found\r\n\r\n{}", true);
+  assert(!old_core.ok && old_core.status == 404);
   return 0;
 }

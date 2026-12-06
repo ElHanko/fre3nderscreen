@@ -8,6 +8,7 @@ services:
       HOST_UID: "${HOST_UID:-1000}"
       HOST_GID: "${HOST_GID:-1000}"
       FRE3NDERSCREEN_CONFIG_SOURCE: "${FRE3NDERSCREEN_CONFIG_SOURCE:-/src/dev/simulator/fre3nderscreen.json}"
+      FRE3NDERSCREEN_MOCK_NETWORK: "${FRE3NDERSCREEN_MOCK_NETWORK:-}"
       SIMULATOR_FORCE_REBUILD: "${SIMULATOR_FORCE_REBUILD:-0}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -28,6 +29,7 @@ services:
       HOST_UID: "${HOST_UID:-1000}"
       HOST_GID: "${HOST_GID:-1000}"
       FRE3NDERSCREEN_CONFIG_SOURCE: "${FRE3NDERSCREEN_CONFIG_SOURCE:-/src/dev/simulator/fre3nderscreen.json}"
+      FRE3NDERSCREEN_MOCK_NETWORK: "${FRE3NDERSCREEN_MOCK_NETWORK:-}"
       SCREENSHOT_DELAY: "${SCREENSHOT_DELAY:-3}"
       SCREENSHOT_NAME: "${SCREENSHOT_NAME:-fre3nderscreen}"
       SIMULATOR_FORCE_REBUILD: "${SIMULATOR_FORCE_REBUILD:-0}"

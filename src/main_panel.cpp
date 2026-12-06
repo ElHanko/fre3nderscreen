@@ -3,14 +3,11 @@
 #include "lvgl/lvgl.h"
 #include "spdlog/spdlog.h"
 
-#include <dirent.h>
-#include <fstream>
+#include <chrono>
 #include <string>
-#include <sys/stat.h>
 
 LV_IMAGE_DECLARE(filament_img);
 LV_IMAGE_DECLARE(light_img);
-LV_IMAGE_DECLARE(network_img);
 LV_IMAGE_DECLARE(move);
 LV_IMAGE_DECLARE(extruder);
 LV_IMAGE_DECLARE(bed);
@@ -27,54 +24,24 @@ constexpr uint16_t TAB_TUNE = 5;
 constexpr uint16_t TAB_SETTINGS = 6;
 constexpr uint16_t TAB_MORE = 7;
 constexpr int32_t FOOTER_HEIGHT = 56;
+constexpr uint32_t NETWORK_ACTIVE = 0x00E5FF;
+constexpr uint32_t NETWORK_INACTIVE = 0x414951;
 
-enum class NetworkLink {
-  None,
-  Lan,
-  Wifi,
+// RJ45 socket outline with four contacts. Keep the geometry in the same
+// 24x24 logical space as the WiFi indicator.
+constexpr lv_point_precise_t LAN_POINTS[] = {
+    {2, 3}, {6, 3}, {6, 8}, {6, 3}, {10, 3}, {10, 8}, {10, 3},
+    {14, 3}, {14, 8}, {14, 3}, {18, 3}, {18, 8}, {18, 3}, {22, 3},
+    {22, 16}, {17, 16}, {17, 21}, {7, 21}, {7, 16}, {2, 16}, {2, 3},
 };
 
-NetworkLink detect_network_link()
-{
-  DIR *dir = opendir("/sys/class/net");
-  if (dir == NULL) {
-    return NetworkLink::None;
-  }
-
-  bool lan = false;
-  bool wifi = false;
-
-  while (dirent *entry = readdir(dir)) {
-    const std::string iface = entry->d_name;
-    if (iface == "." || iface == ".." || iface == "lo") {
-      continue;
-    }
-
-    std::ifstream state_file("/sys/class/net/" + iface + "/operstate");
-    std::string state;
-    state_file >> state;
-    if (state != "up") {
-      continue;
-    }
-
-    struct stat st {};
-    if (stat(("/sys/class/net/" + iface + "/wireless").c_str(), &st) == 0) {
-      wifi = true;
-    } else {
-      lan = true;
-    }
-  }
-
-  closedir(dir);
-
-  if (lan) {
-    return NetworkLink::Lan;
-  }
-  if (wifi) {
-    return NetworkLink::Wifi;
-  }
-  return NetworkLink::None;
-}
+// Inner to outer, around the same center as the WiFi dot. LVGL retains
+// the point arrays, so they must outlive the line widgets.
+constexpr lv_point_precise_t WIFI_ARCS[3][7] = {
+    {{8, 15}, {9, 14}, {10, 13}, {12, 12}, {14, 13}, {15, 14}, {16, 15}},
+    {{5, 11}, {7, 9}, {9, 8}, {12, 7}, {15, 8}, {17, 9}, {19, 11}},
+    {{2, 7}, {5, 4}, {8, 2}, {12, 1}, {16, 2}, {19, 4}, {22, 7}},
+};
 
 void style_plain_button(lv_obj_t *button)
 {
@@ -170,8 +137,11 @@ MainPanel::MainPanel(KWebSocketClient &websocket,
   , nav_more_btn(NULL)
   , header_cont(lv_obj_create(main_cont))
   , brand_label(lv_label_create(header_cont))
-  , status_img(lv_image_create(header_cont))
-  , status_label(lv_label_create(header_cont))
+  , status_cont(lv_obj_create(header_cont))
+  , lan_cont(lv_obj_create(status_cont))
+  , lan_icon(lv_line_create(lan_cont))
+  , wifi_cont(lv_obj_create(status_cont))
+  , status_label(lv_label_create(status_cont))
   , status_timer(NULL)
   , warning_active(false)
   , temp_cont(lv_obj_create(main_cont))
@@ -186,6 +156,7 @@ MainPanel::~MainPanel() {
     lv_timer_delete(status_timer);
     status_timer = NULL;
   }
+  if (network_request.valid()) network_request.wait();
 
   if (footer_cont != NULL) {
     lv_obj_delete(footer_cont);
@@ -302,7 +273,7 @@ void MainPanel::create_panel() {
 void MainPanel::set_header_warning(bool enabled) {
   std::lock_guard<std::mutex> lock(lv_lock);
   warning_active = enabled;
-  refresh_header_status();
+  lv_obj_set_hidden(status_label, !warning_active);
 }
 
 void MainPanel::create_footer()
@@ -565,33 +536,55 @@ void MainPanel::handle_more_cb(lv_event_t *event)
 
 void MainPanel::refresh_header_status()
 {
-  lv_obj_set_hidden(status_img, true);
-  lv_obj_set_hidden(status_label, true);
-
-  if (warning_active) {
-    lv_label_set_text(status_label, LV_SYMBOL_WARNING);
-    lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF3B30), 0);
-    lv_obj_set_hidden(status_label, false);
-    return;
+  // Called on the LVGL thread (or under its lock). Never wait for socket I/O.
+  try {
+    if (network_request.valid()) {
+      if (network_request.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+      render_network_status(network_request.get());
+    }
+    network_request = std::async(std::launch::async, [] {
+      return ManagementClient::network_status();
+    });
+  } catch (const std::exception &) {
+    render_network_status({});
   }
+}
 
-  switch (detect_network_link()) {
-    case NetworkLink::Lan:
-      lv_image_set_src(status_img, &network_img);
-      lv_image_set_scale(status_img, 128);
-      lv_obj_set_style_image_recolor_opa(status_img, LV_OPA_COVER, 0);
-      lv_obj_set_style_image_recolor(status_img, lv_color_hex(0x00E5FF), 0);
-      lv_obj_set_hidden(status_img, false);
-      break;
-
-    case NetworkLink::Wifi:
-      lv_label_set_text(status_label, LV_SYMBOL_WIFI);
-      lv_obj_set_style_text_color(status_label, lv_color_hex(0x00E5FF), 0);
-      lv_obj_set_hidden(status_label, false);
-      break;
-
-    case NetworkLink::None:
-      break;
+void MainPanel::render_network_status(const ManagementClient::Response &response)
+{
+  lv_obj_set_hidden(lan_cont, true);
+  lv_obj_set_hidden(wifi_cont, true);
+  if (!response.ok) return; // Old Core or unavailable Management service.
+  const json body = json::parse(response.body, nullptr, false);
+  if (!body.is_object() || body.value("ok", json(false)) != true ||
+      body.value("operation", json()) != "network-status") return;
+  const json network = body.value("network", json());
+  if (!network.is_object()) return;
+  const json lan = network.value("lan", json());
+  const json wlan = network.value("wlan", json());
+  if (lan.is_object() && lan.value("present", json()) == true) {
+    lv_obj_set_style_line_color(lan_icon, lv_color_hex(
+        lan.value("connected", json()) == true ? NETWORK_ACTIVE : NETWORK_INACTIVE), 0);
+    lv_obj_set_hidden(lan_cont, false);
+  }
+  if (wlan.is_object() && wlan.value("present", json()) == true) {
+    int level = 0;
+    if (wlan.value("connected", json()) == true) {
+      level = 1; // Even a weak or unmeasurable signal retains the cyan dot.
+      const json signal = wlan.value("signal_dbm", json());
+      if (signal.is_number()) {
+        const double dbm = signal.get<double>();
+        if (dbm >= -127 && dbm < 0)
+          level = dbm >= -55 ? 4 : dbm >= -67 ? 3 : dbm >= -75 ? 2 : 1;
+      }
+    }
+    lv_obj_set_style_bg_color(wifi_dot, lv_color_hex(
+        level >= 1 ? NETWORK_ACTIVE : NETWORK_INACTIVE), 0);
+    for (int i = 0; i < 3; ++i)
+      lv_obj_set_style_line_color(wifi_arcs[i], lv_color_hex(
+          level >= i + 2 ? NETWORK_ACTIVE : NETWORK_INACTIVE), 0);
+    lv_obj_set_hidden(wifi_cont, false);
   }
 }
 
@@ -662,9 +655,47 @@ void MainPanel::create_main(lv_obj_t *parent)
     lv_obj_set_style_text_color(brand_label, lv_color_hex(0xFFFFFF), 0);
     lv_obj_align(brand_label, LV_ALIGN_LEFT_MID, 0, 0);
 
+    lv_obj_remove_style_all(status_cont);
+    lv_obj_set_size(status_cont, LV_SIZE_CONTENT, 24);
+    lv_obj_set_scrollable(status_cont, false);
+    lv_obj_set_flex_flow(status_cont, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(status_cont, LV_FLEX_ALIGN_END,
+                         LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(status_cont, 5, 0);
+    lv_obj_align(status_cont, LV_ALIGN_RIGHT_MID, 0, 0);
+
+    for (lv_obj_t *icon : {lan_cont, wifi_cont}) {
+      lv_obj_remove_style_all(icon);
+      lv_obj_set_size(icon, 24, 24);
+      lv_obj_set_scrollable(icon, false);
+      lv_obj_set_hidden(icon, true);
+    }
+    lv_obj_remove_style_all(lan_icon);
+    lv_line_set_points(lan_icon, LAN_POINTS, sizeof(LAN_POINTS) / sizeof(LAN_POINTS[0]));
+    lv_obj_set_size(lan_icon, 24, 24);
+    lv_obj_set_pos(lan_icon, 0, 0);
+    lv_obj_set_style_line_width(lan_icon, 2, 0);
+    lv_obj_set_style_line_rounded(lan_icon, true, 0);
+    for (int i = 0; i < 3; ++i) {
+      wifi_arcs[i] = lv_line_create(wifi_cont);
+      lv_obj_remove_style_all(wifi_arcs[i]);
+      lv_line_set_points(wifi_arcs[i], WIFI_ARCS[i], 7);
+      lv_obj_set_size(wifi_arcs[i], 24, 24);
+      lv_obj_set_pos(wifi_arcs[i], 0, 0);
+      lv_obj_set_style_line_width(wifi_arcs[i], 2, 0);
+      lv_obj_set_style_line_rounded(wifi_arcs[i], true, 0);
+    }
+    wifi_dot = lv_obj_create(wifi_cont);
+    lv_obj_remove_style_all(wifi_dot);
+    lv_obj_set_size(wifi_dot, 4, 4);
+    lv_obj_set_pos(wifi_dot, 10, 19);
+    lv_obj_set_style_radius(wifi_dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(wifi_dot, LV_OPA_COVER, 0);
+
+    lv_label_set_text(status_label, LV_SYMBOL_WARNING);
     lv_obj_set_style_text_font(status_label, &lv_font_montserrat_20, 0);
-    lv_obj_align(status_label, LV_ALIGN_RIGHT_MID, -1, 0);
-    lv_obj_align(status_img, LV_ALIGN_RIGHT_MID, -1, 0);
+    lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF3B30), 0);
+    lv_obj_set_hidden(status_label, !warning_active);
 
     lv_obj_set_scrollable(temp_cont, false);
     lv_obj_set_style_pad_all(temp_cont, 0, 0);

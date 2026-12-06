@@ -80,6 +80,13 @@ class SimulatorManagementTests(unittest.TestCase):
         self.assertEqual(headers[b"Content-Type"], b"application/json; charset=utf-8")
         return status, json.loads(body)
 
+    def test_network_status_contract(self):
+        code, data = self.request("GET", "/fre3nder/api/v1/network/status")
+        self.assertEqual(code, 200)
+        self.assertEqual(data, {"api_version": 1, "ok": True, "operation": "network-status",
+                                "network": {"lan": {"present": False, "connected": False},
+                                            "wlan": {"present": True, "connected": True, "signal_dbm": -64}}})
+
     def test_timezone_catalog_selection_and_deferred_activation(self):
         route = "/fre3nder/api/v1/system/timezone"
         status, response = self.request("GET", route)

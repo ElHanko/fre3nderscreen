@@ -68,6 +68,11 @@ ManagementClient::Response ManagementClient::system_details(const std::string &s
   return request("GET", "/fre3nder/api/v1/system/details", {}, {}, socket_path);
 }
 
+ManagementClient::Response ManagementClient::network_status(const std::string &socket_path)
+{
+  return request("GET", "/fre3nder/api/v1/network/status", {}, {}, socket_path);
+}
+
 ManagementClient::Response ManagementClient::apps_status(const std::string &socket_path)
 {
   return request("GET", std::string(PREFIX) + "status", {}, {}, socket_path);

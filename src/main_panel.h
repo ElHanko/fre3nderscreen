@@ -18,7 +18,9 @@
 #include "print_status_panel.h"
 #include "spoolman_panel.h"
 #include "lvgl/lvgl.h"
+#include "management_client.h"
 
+#include <future>
 #include <mutex>
 #include <map>
 #include <memory>
@@ -90,6 +92,7 @@ class MainPanel : public NotifyConsumer {
   void handle_more_cb(lv_event_t *event);
   void set_nav_active(lv_obj_t *button);
   void refresh_header_status();
+  void render_network_status(const ManagementClient::Response &response);
 
   KWebSocketClient &ws;
   HomingPanel homing_panel;
@@ -131,10 +134,16 @@ class MainPanel : public NotifyConsumer {
 
   lv_obj_t *header_cont;
   lv_obj_t *brand_label;
-  lv_obj_t *status_img;
+  lv_obj_t *status_cont;
+  lv_obj_t *lan_cont;
+  lv_obj_t *lan_icon;
+  lv_obj_t *wifi_cont;
+  lv_obj_t *wifi_arcs[3] = {};
+  lv_obj_t *wifi_dot = nullptr;
   lv_obj_t *status_label;
   lv_timer_t *status_timer;
   bool warning_active;
+  std::future<ManagementClient::Response> network_request;
 
   lv_obj_t *temp_cont;
   lv_obj_t *chart_viewport;
